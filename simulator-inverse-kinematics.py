@@ -76,6 +76,50 @@ def solve_3dof_ik(target_x, target_y, target_z, effector_offset, link1_length, l
 def calculate_elbow_angle(intermediate_term_2, link1_length, intermediate_term_1, shoulder_angle):
     return math.atan2(intermediate_term_2-link1_length*math.sin(shoulder_angle),intermediate_term_1-link1_length*math.cos(shoulder_angle)) - shoulder_angle
 
+def adapt_ik_to_so101_joints(inverse_kinematics_angles):
+    """
+    Applies transformations based on the SO-ARM101's hardware to send the correct angles to joints.
+
+    Parameters
+    ----------------
+    inverse_kinematics_angles : tuple[float, float, float, float]
+        The angles produced by my inverse kinematics.
+        In order base, shoulder, elbow, wrist
+
+    Returns
+    -----------
+    Final angles : tuple[float, float, float, float]
+        The final angles sent to my arm.
+    """
+
+    so101_angles = list(inverse_kinematics_angles)
+
+    #Offsets angles based on the arm's 0° configuration
+    so101_angles[1] -= math.pi/2
+    so101_angles[2] -= 3*(math.pi/2)
+
+
+    #Converts anticlockwise angles to clockwise angles
+    for angle_index in range(len(so101_angles)):
+        so101_angles[angle_index] *= -1
+
+    #Ensures angles sit in the -pi to pi range
+    for angle_index in range(len(so101_angles)):
+        #Reduces angle to 0-2pi
+        current_angle = so101_angles[angle_index] % (2*math.pi)
+
+        #Clamps angles above pi.
+        if current_angle > math.pi:
+            current_angle -= 2*math.pi
+
+        so101_angles[angle_index] = current_angle
+
+    return tuple(so101_angles)
+
+
+
+
+
 mujoco.viewer.launch(model,data)
 
 
