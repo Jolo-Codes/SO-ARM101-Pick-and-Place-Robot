@@ -10,6 +10,8 @@ import time
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
+
+
 def solve_3dof_ik(target_x, target_y, target_z, effector_offset, link1_length, link2_length, shoulder_offset, effector_orientation):
     """
     Returns the joint angles for my arm to travel to given (x, y, z) coordinates
