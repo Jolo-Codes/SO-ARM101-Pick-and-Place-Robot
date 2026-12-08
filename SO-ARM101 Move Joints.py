@@ -7,5 +7,5 @@ import numpy as np
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
-#Currently learning Mujoco
+#Currently learning mujoco
 mujoco.viewer.launch(model,data)
