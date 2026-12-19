@@ -6,6 +6,12 @@ import numpy as np
 import math
 import time
 
+#Defines lengths of SO-ARM101 linkages
+SHOULDER_OFFSET = 0
+LINK1_LENGTH = 0
+LINk2_LENGTH = 0
+EFFECTOR_OFFSET = (0,0)
+
 #Loads our data from our model
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
