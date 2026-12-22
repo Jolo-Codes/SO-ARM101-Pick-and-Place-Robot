@@ -1,5 +1,3 @@
-from math import cos
-
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -8,6 +6,16 @@ import time
 
 #--- Assigning Constants ---
 
+#A helper function for finding angles between vectors
+#Expects 2D vectors.
+
+def compute_angle_between_vectors(vector1: tuple[float,float], vector2: tuple[float,float]):
+    dot_product = vector1[0]*vector2[0] + vector1[1]*vector2[1]
+    vector1_magnitude = math.hypot(vector1[0], vector1[1])
+    vector2_magnitude = math.hypot(vector2[0], vector2[1])
+    angle = math.acos(dot_product/(vector1_magnitude*vector2_magnitude))
+    return angle
+
 #Positions of the joints when the arm is at 0 degrees (derived from model)
 SHOULDER_0_POS = (3.88353e-02, -8.97657e-09, 6.24000e-02)
 UPPER_ARM_0_POS = (0.0692345, -0.01827781, 0.1166)
@@ -15,20 +23,25 @@ LOWER_ARM_0_POS = (0.0972345, -0.01827781, 0.22917)
 WRIST_0_POS = (0.2321345, -0.01827781, 0.23437)
 GRIPPER_FRAME_0_POS = (3.91361900e-01, -1.12552870e-05, 2.26468745e-01)
 
-#Defines useful vectors
-SHOULDER_TO_UPPER_ARM = (UPPER_ARM_0_POS[0] - SHOULDER_0_POS[0], UPPER_ARM_0_POS[1] - SHOULDER_0_POS[1], UPPER_ARM_0_POS[2] - SHOULDER_0_POS[2]) #s + v = u, v = u - s
-UPPER_ARM_TO_LOWER_ARM = (LOWER_ARM_0_POS[0] - UPPER_ARM_0_POS[0], LOWER_ARM_0_POS[1] - UPPER_ARM_0_POS[1], LOWER_ARM_0_POS[2] - UPPER_ARM_0_POS[2])
-LOWER_ARM_TO_WRIST = (WRIST_0_POS[0] - LOWER_ARM_0_POS[0], WRIST_0_POS[1] - LOWER_ARM_0_POS[1], WRIST_0_POS[2] - LOWER_ARM_0_POS[2])
-WRIST_TO_GRIPPER_FRAME = (GRIPPER_FRAME_0_POS[0] - WRIST_0_POS[0], GRIPPER_FRAME_0_POS[1] - WRIST_0_POS[1], GRIPPER_FRAME_0_POS[2] - WRIST_0_POS[2])
+#Vectors between joints, reduced to XZ plane
+XZ_SHOULDER_TO_UPPER_ARM = (UPPER_ARM_0_POS[0] - SHOULDER_0_POS[0], UPPER_ARM_0_POS[2] - SHOULDER_0_POS[2])
+XZ_UPPER_ARM_TO_LOWER_ARM = (LOWER_ARM_0_POS[0] - UPPER_ARM_0_POS[0], LOWER_ARM_0_POS[2] - UPPER_ARM_0_POS[2])
+XZ_LOWER_ARM_TO_WRIST = (WRIST_0_POS[0] - LOWER_ARM_0_POS[0], WRIST_0_POS[2] - LOWER_ARM_0_POS[2])
+XZ_WRIST_TO_GRIPPER_FRAME = (GRIPPER_FRAME_0_POS[0] - WRIST_0_POS[0], GRIPPER_FRAME_0_POS[2] - WRIST_0_POS[2])
 
 #Defines constants used in IK calculations
-#We use the xz plane from our vectors
-SHOULDER_OFFSET = (SHOULDER_TO_UPPER_ARM[0], SHOULDER_TO_UPPER_ARM[2])
-LINK1_LENGTH = math.hypot(UPPER_ARM_TO_LOWER_ARM[0], UPPER_ARM_TO_LOWER_ARM[2])
-LINK2_LENGTH = math.hypot(LOWER_ARM_TO_WRIST[0], LOWER_ARM_TO_WRIST[2])
-# EFFECTOR_OFFSET
+SHOULDER_OFFSET = (XZ_SHOULDER_TO_UPPER_ARM[0], XZ_SHOULDER_TO_UPPER_ARM[1])
+UPPER_ARM_LENGTH = math.hypot(XZ_UPPER_ARM_TO_LOWER_ARM[0], XZ_UPPER_ARM_TO_LOWER_ARM[1])
+LOWER_ARM_LENGTH = math.hypot(XZ_LOWER_ARM_TO_WRIST[0], XZ_LOWER_ARM_TO_WRIST[1])
+EFFECTOR_OFFSET = (math.hypot(XZ_WRIST_TO_GRIPPER_FRAME[0], XZ_WRIST_TO_GRIPPER_FRAME[1]), 0)
 
-#--- Inverse and Forward Kinematics ---
+#0 degree offsets
+#Last two are negated to align with my model
+UPPER_ARM_ANGLE_OFFSET = math.atan2(XZ_UPPER_ARM_TO_LOWER_ARM[1], XZ_UPPER_ARM_TO_LOWER_ARM[0]) #Theta1
+LOWER_ARM_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_UPPER_ARM_TO_LOWER_ARM, XZ_LOWER_ARM_TO_WRIST) #Theta2
+WRIST_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_LOWER_ARM_TO_WRIST, XZ_WRIST_TO_GRIPPER_FRAME) #Theta3
+
+#--- Inverse Kinematics ---
 
 def solve_3dof_ik(target_x, target_y, target_z, shoulder_offset, link1_length, link2_length, effector_offset, effector_orientation):
     """
@@ -142,6 +155,9 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles):
         so101_angles[angle_index] = current_angle
 
     return tuple(so101_angles)
+
+
+#--- Forward Kinematics ---
 
 def compute_3dof_fk(transformed_joint_angles, shoulder_offset, link1_length, link2_length, effector_offset):
     """
