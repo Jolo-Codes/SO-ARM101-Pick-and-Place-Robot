@@ -6,17 +6,29 @@ import numpy as np
 import math
 import time
 
-#Defines lengths of SO-ARM101 linkages
-SHOULDER_OFFSET = 0
-LINK1_LENGTH = 0
-LINk2_LENGTH = 0
-EFFECTOR_OFFSET = (0,0)
+#--- Assigning Constants ---
 
-#Loads our data from our model
-model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
-data = mujoco.MjData(model)
+#Positions of the joints when the arm is at 0 degrees (derived from model)
+SHOULDER_0_POS = (3.88353e-02, -8.97657e-09, 6.24000e-02)
+UPPER_ARM_0_POS = (0.0692345, -0.01827781, 0.1166)
+LOWER_ARM_0_POS = (0.0972345, -0.01827781, 0.22917)
+WRIST_0_POS = (0.2321345, -0.01827781, 0.23437)
+GRIPPER_FRAME_0_POS = (3.91361900e-01, -1.12552870e-05, 2.26468745e-01)
 
+#Defines useful vectors
+SHOULDER_TO_UPPER_ARM = (UPPER_ARM_0_POS[0] - SHOULDER_0_POS[0], UPPER_ARM_0_POS[1] - SHOULDER_0_POS[1], UPPER_ARM_0_POS[2] - SHOULDER_0_POS[2]) #s + v = u, v = u - s
+UPPER_ARM_TO_LOWER_ARM = (LOWER_ARM_0_POS[0] - UPPER_ARM_0_POS[0], LOWER_ARM_0_POS[1] - UPPER_ARM_0_POS[1], LOWER_ARM_0_POS[2] - UPPER_ARM_0_POS[2])
+LOWER_ARM_TO_WRIST = (WRIST_0_POS[0] - LOWER_ARM_0_POS[0], WRIST_0_POS[1] - LOWER_ARM_0_POS[1], WRIST_0_POS[2] - LOWER_ARM_0_POS[2])
+WRIST_TO_GRIPPER_FRAME = (GRIPPER_FRAME_0_POS[0] - WRIST_0_POS[0], GRIPPER_FRAME_0_POS[1] - WRIST_0_POS[1], GRIPPER_FRAME_0_POS[2] - WRIST_0_POS[2])
 
+#Defines constants used in IK calculations
+#We use the xz plane from our vectors
+SHOULDER_OFFSET = (SHOULDER_TO_UPPER_ARM[0], SHOULDER_TO_UPPER_ARM[2])
+LINK1_LENGTH = math.hypot(UPPER_ARM_TO_LOWER_ARM[0], UPPER_ARM_TO_LOWER_ARM[2])
+LINK2_LENGTH = math.hypot(LOWER_ARM_TO_WRIST[0], LOWER_ARM_TO_WRIST[2])
+# EFFECTOR_OFFSET
+
+#--- Inverse and Forward Kinematics ---
 
 def solve_3dof_ik(target_x, target_y, target_z, shoulder_offset, link1_length, link2_length, effector_offset, effector_orientation):
     """
@@ -35,11 +47,11 @@ def solve_3dof_ik(target_x, target_y, target_z, shoulder_offset, link1_length, l
         tx and ty in my derivation.
     link1_length : float
         The length of the arm's first link.
-        Represents the 'lower arm', the link directly connecting to the shoulder.
+        Represents the 'upper arm', the link directly connecting to the shoulder.
         l1 in my derivation.
     link2_length : float
         The length of the arm's second link.
-        Represents the 'upper arm', the link which connects to the lower arm and the wrist.
+        Represents the 'lower arm', the link which connects to the upper arm and the wrist.
         l2 in my derivation.
     effector_offset : tuple[float, float]
         The vector to the middle of the gripper from the upper arm.
@@ -147,11 +159,11 @@ def compute_3dof_fk(transformed_joint_angles, shoulder_offset, link1_length, lin
         tx and ty in my derivation.
     link1_length : float
         The length of the arm's first link.
-        Represents the 'lower arm', the link directly connecting to the shoulder.
+        Represents the 'upper arm', the link directly connecting to the shoulder.
         l1 in my derivation.
     link2_length : float
         The length of the arm's second link.
-        Represents the 'upper arm', the link which connects to the lower arm and the wrist.
+        Represents the 'lower arm', the link which connects to the upper arm and the wrist.
         l2 in my derivation.
     effector_offset : tuple[float, float]
         The vector to the middle of the gripper from the upper arm.
@@ -213,6 +225,12 @@ def adapt_so101_joints_to_ik(joint_angles):
         transformed_joint_angles[angle_index] = current_angle
 
     return tuple(transformed_joint_angles)
+
+#--- MuJoCo Simulation ---
+
+#Loads our data from our model
+model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
+data = mujoco.MjData(model)
 
 
 
