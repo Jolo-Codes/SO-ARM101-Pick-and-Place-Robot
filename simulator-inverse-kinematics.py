@@ -198,11 +198,11 @@ def compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_up
     intermediate_xy_distance = m3_wrist_to_gripper_frame[0] * math.cos(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) - m3_wrist_to_gripper_frame[1] * math.sin(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + link2_length * math.cos(transformed_joint_angles[2] + transformed_joint_angles[1]) + link1_length * math.cos(transformed_joint_angles[1]) + shoulder_to_upper_arm[0]
     intermediate_z = m3_wrist_to_gripper_frame[0] * math.sin(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + m3_wrist_to_gripper_frame[1] * math.cos(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + link2_length * math.sin(transformed_joint_angles[2] + transformed_joint_angles[1]) + link1_length * math.sin(transformed_joint_angles[1]) + shoulder_to_upper_arm[1]
 
-    #Applies basic trigonometry to calculate the final x and y positions.
+    #Applies basic trigonometry to calculate the intermediate x and y positions.
     intermediate_x = intermediate_xy_distance * math.cos(transformed_joint_angles[0])
     intermediate_y = intermediate_xy_distance * math.sin(transformed_joint_angles[0])
 
-    #Adds the initial offsets to find the final x,y and z
+    #Adds the shoulder's offset from the origin to find the final x,y and z
     final_x = intermediate_x + origin_to_shoulder[0]
     final_y = intermediate_y + origin_to_shoulder[1]
     final_z = intermediate_z + origin_to_shoulder[2]
@@ -298,55 +298,33 @@ def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to
 #small function for computing the error in my work
 def print_positional_error(calculated_position : tuple[float, float, float], true_position):
     positional_error = math.dist(calculated_position, true_position)
-    print(f"You calculated a position of {calculated_position}, but the true position was {true_position}. These points are {positional_error} apart")
-
-
+    print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error} apart.")
 
 #Loads our data from our model
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
-#Finds the joint names (for alignment)
-joint_names = [model.joint(k).name for k in range(model.njnt)]
-
 with mujoco.viewer.launch_passive(model,data) as viewer:
     mujoco.mj_step(model, data)
     viewer.sync()
 
-    print("Pre-Rotation")
-
-    print(f"\n{model.site(1).name} is at {data.site_xpos[1]}\n")
-    for i in range(len(joint_names)):
-        print(f"{joint_names[i]} is at {data.qpos[i]}")
-
-    current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
-    computed_coordinates = compute_full_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
-
-    print("")
-    print_positional_error(computed_coordinates, data.site_xpos[1])
-
-    print("\nPost-Rotation")
-    data.ctrl[0] = -0.595
+    #Sets the joint angles to something arbitrary
+    data.ctrl[0] = -0.234
     data.ctrl[1] = -0.471
-    data.ctrl[2] = -0.169
-    data.ctrl[3] = 0.763
+    data.ctrl[2] = -1.132
+    data.ctrl[3] = 1.5
 
-
+    #Moves the simulation forward to move my arm
     for i in range(1000):
         mujoco.mj_step(model, data)
         viewer.sync()
-    viewer.sync()
 
-    print(f"\n{model.site(1).name} is at {data.site_xpos[1]}\n")
-    for i in range(len(joint_names)):
-        print(f"{joint_names[i]} is at {data.qpos[i]}")
-
+    #Runs my forward kinematics
     current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
-    computed_coordinates = compute_full_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS,
-                                           XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH,
-                                           M3_WRIST_TO_GRIPPER_FRAME)
+    computed_coordinates = compute_full_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
-    print("")
+    #Returns the error!
+    print("Post-Rotation\n")
     print_positional_error(computed_coordinates, data.site_xpos[1])
 
     while viewer.is_running():
