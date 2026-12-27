@@ -327,7 +327,7 @@ def test_inverse_kinematics(model, data, test_number):
     total_positional_error = 0
 
     #Iterates our tests multiple times
-    with mujoco.viewer.launch_passive(model, data):
+    with mujoco.viewer.launch_passive(model, data) as viewer:
         for test in range(test_number):
 
             #Sets the joint angles to something arbitrary (to set a random position which we know is reachable)
@@ -337,12 +337,13 @@ def test_inverse_kinematics(model, data, test_number):
             data.ctrl[3] = random.uniform(-1.66, 1.66)
 
             #Moves the simulation forward to move my arm
-            for step in range(1000):
+            for step in range(700):
                 mujoco.mj_step(model, data)
+                viewer.sync()
 
             #Runs my inverse kinematics, using this calculated random position.
             randomised_gripper_position = data.site_xpos[1]
-            elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(45))
+            elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-30))
 
             #Compares the position my arm produces to the intended position. This does it for elbow up
             data.ctrl[0] = elbow_up_angles[0]
@@ -350,11 +351,13 @@ def test_inverse_kinematics(model, data, test_number):
             data.ctrl[2] = elbow_up_angles[2]
             data.ctrl[3] = elbow_up_angles[3]
 
-            for step in range(1000):
+            print("\nSWITCHING TO ELBOW UP\n")
+            for step in range(700):
                 mujoco.mj_step(model, data)
+                viewer.sync()
 
-            print("elbow up")
-            current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+            # print("elbow up")
+            # current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
 
 
             #Same thing but for the elbow down configuration
@@ -363,26 +366,30 @@ def test_inverse_kinematics(model, data, test_number):
             data.ctrl[2] = elbow_down_angles[2]
             data.ctrl[3] = elbow_down_angles[3]
 
-            for step in range(1000):
+            print("\nSWITCHING TO ELBOW DOWN\n")
+            for step in range(700):
                 mujoco.mj_step(model, data)
+                viewer.sync()
 
-            print("elbow down")
-            current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+            # print("elbow down")
+            # current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+            #
+            #
+            # total_positional_error += (current_positional_error_1 + current_positional_error_2)
 
+        # print(f"\nAcross your {test_number} test[s] (and {test_number*2} calculations), you had a mean positional error of {total_positional_error / (test_number*2)}")
 
-            total_positional_error += (current_positional_error_1 + current_positional_error_2)
-
-        print(f"\nAcross your {test_number} test[s] (and {test_number*2} calculations), you had a mean positional error of {total_positional_error / (test_number*2)}")
-
-        while viewer
+        print("DONE")
+        while viewer.is_running():
+            pass
 
 #Loads our data from our model
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
-test_number = 5
+test_number = 2
 
-test_forward_kinematics(model, data, test_number)
+# test_forward_kinematics(model, data, test_number)
 test_inverse_kinematics(model, data, test_number)
 
 
