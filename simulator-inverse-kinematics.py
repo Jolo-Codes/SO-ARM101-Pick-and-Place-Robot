@@ -1,3 +1,5 @@
+import random
+
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -295,40 +297,42 @@ def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to
 
 #--- MuJoCo Simulation ---
 
-#small function for computing the error in my work
-def print_positional_error(calculated_position : tuple[float, float, float], true_position):
+#Small function for computing the error in my work
+def print_and_return_positional_error(calculated_position : tuple[float, float, float], true_position):
     positional_error = math.dist(calculated_position, true_position)
     print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error} apart.")
+    return positional_error
+
+#Some constants for testing
+total_positional_error = 0
+test_number = 20
 
 #Loads our data from our model
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
-with mujoco.viewer.launch_passive(model,data) as viewer:
-    mujoco.mj_step(model, data)
-    viewer.sync()
-
+#Iterates our tests multiple times
+for test in range(test_number):
     #Sets the joint angles to something arbitrary
-    data.ctrl[0] = -0.234
-    data.ctrl[1] = -0.471
-    data.ctrl[2] = -1.132
-    data.ctrl[3] = 1.5
+    data.ctrl[0] = random.uniform(-1.92,1.92)
+    data.ctrl[1] = random.uniform(-1.75,1.75)
+    data.ctrl[2] = random.uniform(-1.69,1.69)
+    data.ctrl[3] = random.uniform(-1.66, 1.66)
 
     #Moves the simulation forward to move my arm
-    for i in range(1000):
+    for step in range(1000):
         mujoco.mj_step(model, data)
-        viewer.sync()
 
     #Runs my forward kinematics
     current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
     computed_coordinates = compute_full_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
     #Returns the error!
-    print("Post-Rotation\n")
-    print_positional_error(computed_coordinates, data.site_xpos[1])
+    current_positional_error = print_and_return_positional_error(computed_coordinates, data.site_xpos[1])
+    total_positional_error += current_positional_error
 
-    while viewer.is_running():
-        pass
+
+print(f"\nAcross your tests, you had a mean positional error of {total_positional_error/test_number}")
 
 
 
