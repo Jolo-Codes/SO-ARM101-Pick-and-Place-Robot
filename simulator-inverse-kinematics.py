@@ -1,10 +1,9 @@
 import random
-from math import radians
-from operator import truediv
+import statistics
+from logging import exception
 
 import mujoco
 import mujoco.viewer
-import numpy as np
 import math
 import time
 
@@ -124,12 +123,13 @@ def calculate_elbow_angle(intermediate_term_2, link1_length, intermediate_term_1
 
 def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
     """
-    Applies transformations based on the SO-ARM101's hardware to send the correct angles to joints.
+    Applies transformations based on the SO-ARM101's hardware to convert calculated angles to the
+    correct angle sent to joints.
 
     Parameters
     ----------------
     inverse_kinematics_angles : tuple[float, float, float, float]
-        The angles produced by my inverse kinematics.
+        The angles calculated by my inverse kinematics.
         In order shoulder, upper arm, lower arm, wrist
     joint_offsets: tuple[float, float, float, float]
         The offsets the joints are at when the arm is at 0 degrees
@@ -168,7 +168,7 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
 
 def compute_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
-    Computes the joint angles sent to the SO-ARM101 (radians) given the gripper's (x, y, z) position.
+    Computes the joint angles sent to the SO-ARM101 (radians) given a desired (x, y, z) gripper position.
     See adapt_ik_to_so101_joints for joint_offsets, and solve_3dof_ik for the geometry parameters.
 
     """
@@ -235,13 +235,13 @@ def compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_up
 def adapt_so101_joints_to_ik(current_joint_angles, joint_offsets):
     """
     Applies transformations based on the SO-ARM101's hardware to change angles read from joints to anticlockwise
-    angles I would receive from inverse kinematics.
+    angles I would work with mathematically.
 
     Parameters
     ----------------
     current_joint_angles: tuple[float, float, float, float]
         The angles the arm currently reads.
-        In order shoulder, upper arm, lower arm, wrist
+        In order shoulder pan, shoulder lift, elbow flex, wrist flex
     joint_offsets: tuple[float, float, float, float]
         The offsets the joints are at when the arm is at 0 degrees
 
@@ -291,9 +291,14 @@ def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to
 #--- MuJoCo Simulation ---
 
 #Small function for computing the error in my work
-def print_and_return_positional_error(calculated_position : tuple[float, float, float], true_position):
+def print_and_return_positional_error_fk(calculated_position : tuple[float, float, float], true_position):
     positional_error = math.dist(calculated_position, true_position)
-    print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error} apart.")
+    print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
+    return positional_error
+
+def print_and_return_positional_error_ik(calculated_position : tuple[float, float, float], true_position):
+    positional_error = math.dist(calculated_position, true_position)
+    print(f"You actuated the gripper to {calculated_position}, but the intended position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
     return positional_error
 
 #Test 1
@@ -303,10 +308,10 @@ def test_forward_kinematics(model, data, test_number):
     #Iterates our tests multiple times
     for test in range(test_number):
         #Sets the joint angles to something arbitrary
-        data.ctrl[0] = random.uniform(-1.92,1.92)
-        data.ctrl[1] = random.uniform(-1.75,1.75)
-        data.ctrl[2] = random.uniform(-1.69,1.69)
-        data.ctrl[3] = random.uniform(-1.66, 1.66)
+        data.ctrl[0] = random.uniform(-1.5,1.5)
+        data.ctrl[1] = random.uniform(-0.5,0.5)
+        data.ctrl[2] = random.uniform(-1,1)
+        data.ctrl[3] = random.uniform(-1, 1)
 
         #Moves the simulation forward to move my arm
         for step in range(1000):
@@ -317,77 +322,109 @@ def test_forward_kinematics(model, data, test_number):
         computed_coordinates = compute_full_fk(live_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
         #Returns the error!
-        current_positional_error = print_and_return_positional_error(computed_coordinates, data.site_xpos[1])
+        current_positional_error = print_and_return_positional_error_fk(computed_coordinates, data.site_xpos[1])
         total_positional_error += current_positional_error
 
-    print(f"\nAcross your {test_number} test[s], you had a mean positional error of {total_positional_error / test_number}")
+    print(f"\nAcross your {test_number} test[s], you had a mean positional error of {(total_positional_error / (test_number*2))*(10**3)}mm")
 
-#Test 2ski
+
 def test_inverse_kinematics(model, data, test_number):
+    total_positional_error_elbow_up = 0
+    total_positional_error_elbow_down = 0
+    elbow_up_errors = []
+    elbow_down_errors = []
+
+    #Iterates our tests multiple times
+    for test in range(test_number):
+
+        #If the randomized position is not possible, we simply generate a new position (crude solution)
+        while True:
+            try:
+                # Sets the joint angles to something arbitrary (to set a random position which SHOULD be reachable)
+                data.ctrl[0] = random.uniform(-1.92, 1.92)
+                data.ctrl[1] = random.uniform(-1.75, 1.75)
+                data.ctrl[2] = random.uniform(-1.69, 1.69)
+                data.ctrl[3] = random.uniform(-1.66, 1.66)
+
+                # Moves the simulation forward to move my arm
+                for step in range(700):
+                    mujoco.mj_step(model, data)
+
+                randomised_gripper_position = data.site_xpos[1].copy()
+                elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
+
+                #Compares the position my arm produces to the intended position. This does it for elbow up.
+                data.ctrl[0] = elbow_up_angles[0]
+                data.ctrl[1] = elbow_up_angles[1]
+                data.ctrl[2] = elbow_up_angles[2]
+                data.ctrl[3] = elbow_up_angles[3]
+
+                print("\nSWITCHING TO ELBOW UP")
+                print(f"The joints will be actuated to shoulder pan: {elbow_up_angles[0]}, shoulder flex: {elbow_up_angles[1]}, elbow flex: {elbow_up_angles[2]} and wrist flex: {elbow_up_angles[3]}\n")
+                for step in range(700):
+                    mujoco.mj_step(model, data)
+
+                current_positional_error_1 = print_and_return_positional_error_ik(data.site_xpos[1], randomised_gripper_position)
+
+                #Same thing but for the elbow down configuration
+                data.ctrl[0] = elbow_down_angles[0]
+                data.ctrl[1] = elbow_down_angles[1]
+                data.ctrl[2] = elbow_down_angles[2]
+                data.ctrl[3] = elbow_down_angles[3]
+
+                print("\nSWITCHING TO ELBOW DOWN\n")
+                print(f"The joints will be actuated to shoulder pan: {elbow_down_angles[0]}, shoulder flex: {elbow_down_angles[1]}, elbow flex: {elbow_down_angles[2]} and wrist flex: {elbow_down_angles[3]}\n")
+
+                for step in range(700):
+                    mujoco.mj_step(model, data)
+
+                current_positional_error_2 = print_and_return_positional_error_ik(data.site_xpos[1], randomised_gripper_position)
+                total_positional_error_elbow_up += current_positional_error_1
+                total_positional_error_elbow_down += current_positional_error_2
+
+                elbow_up_errors.append(current_positional_error_1*(10**3))
+                elbow_down_errors.append(current_positional_error_2*(10**3))
+
+
+                break
+            except:
+                continue
+
+
+        print(f"\nAcross your {test_number} test[s] for elbow up, you had a mean positional error of {(total_positional_error_elbow_up / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_up_errors)}")
+        print(f"\nAcross your {test_number} test[s] for elbow down, you had a mean positional error of {(total_positional_error_elbow_down / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_down_errors)}")
+
+def test_fk_vs_ik(test_number):
     total_positional_error = 0
 
     #Iterates our tests multiple times
-    with mujoco.viewer.launch_passive(model, data) as viewer:
-        for test in range(test_number):
+    for test in range(test_number):
+        #Sets the joint angles to something arbitrary
+        data.ctrl[0] = random.uniform(-1.5,1.5)
+        data.ctrl[1] = random.uniform(-0.5,0.5)
+        data.ctrl[2] = random.uniform(-1,1)
+        data.ctrl[3] = random.uniform(-1, 1)
 
-            #Sets the joint angles to something arbitrary (to set a random position which we know is reachable)
-            data.ctrl[0] = random.uniform(-1.92, 1.92)
-            data.ctrl[1] = random.uniform(-1.75, 1.75)
-            data.ctrl[2] = random.uniform(-1.69, 1.69)
-            data.ctrl[3] = random.uniform(-1.66, 1.66)
+        #Moves the simulation forward to move my arm
+        for step in range(1000):
+            mujoco.mj_step(model, data)
 
-            #Moves the simulation forward to move my arm
-            for step in range(700):
-                mujoco.mj_step(model, data)
-                viewer.sync()
+        #Runs my forward kinematics
+        live_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
+        computed_coordinates = compute_full_fk(live_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
-            #Runs my inverse kinematics, using this calculated random position.
-            randomised_gripper_position = data.site_xpos[1]
-            elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-30))
+        #Runs my inverse kinematics with the forward kinematics
+        computed_joints = compute_3dof_ik()
+        #Returns the error!
+        current_positional_error = print_and_return_positional_error_fk(computed_coordinates, data.site_xpos[1])
+        total_positional_error += current_positional_error
 
-            #Compares the position my arm produces to the intended position. This does it for elbow up
-            data.ctrl[0] = elbow_up_angles[0]
-            data.ctrl[1] = elbow_up_angles[1]
-            data.ctrl[2] = elbow_up_angles[2]
-            data.ctrl[3] = elbow_up_angles[3]
-
-            print("\nSWITCHING TO ELBOW UP\n")
-            for step in range(700):
-                mujoco.mj_step(model, data)
-                viewer.sync()
-
-            # print("elbow up")
-            # current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-
-
-            #Same thing but for the elbow down configuration
-            data.ctrl[0] = elbow_down_angles[0]
-            data.ctrl[1] = elbow_down_angles[1]
-            data.ctrl[2] = elbow_down_angles[2]
-            data.ctrl[3] = elbow_down_angles[3]
-
-            print("\nSWITCHING TO ELBOW DOWN\n")
-            for step in range(700):
-                mujoco.mj_step(model, data)
-                viewer.sync()
-
-            # print("elbow down")
-            # current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-            #
-            #
-            # total_positional_error += (current_positional_error_1 + current_positional_error_2)
-
-        # print(f"\nAcross your {test_number} test[s] (and {test_number*2} calculations), you had a mean positional error of {total_positional_error / (test_number*2)}")
-
-        print("DONE")
-        while viewer.is_running():
-            pass
 
 #Loads our data from our model
 model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
 data = mujoco.MjData(model)
 
-test_number = 2
+test_number = 100
 
 # test_forward_kinematics(model, data, test_number)
 test_inverse_kinematics(model, data, test_number)
