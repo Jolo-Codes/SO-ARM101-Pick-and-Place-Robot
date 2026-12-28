@@ -293,12 +293,12 @@ def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to
 #Small function for computing the error in my work
 def print_and_return_positional_error_fk(calculated_position : tuple[float, float, float], true_position):
     positional_error = math.dist(calculated_position, true_position)
-    print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
+    #print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
     return positional_error
 
 def print_and_return_positional_error_ik(calculated_position : tuple[float, float, float], true_position):
     positional_error = math.dist(calculated_position, true_position)
-    print(f"You actuated the gripper to {calculated_position}, but the intended position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
+    #print(f"You actuated the gripper to {calculated_position}, but the intended position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
     return positional_error
 
 #Test 1
@@ -325,7 +325,7 @@ def test_forward_kinematics(model, data, test_number):
         current_positional_error = print_and_return_positional_error_fk(computed_coordinates, data.site_xpos[1])
         total_positional_error += current_positional_error
 
-    print(f"\nAcross your {test_number} test[s], you had a mean positional error of {(total_positional_error / (test_number*2))*(10**3)}mm")
+    print(f"\nAcross your {test_number} test[s], you had a mean positional error of {(total_positional_error / test_number)*(10**3)}mm")
 
 
 def test_inverse_kinematics(model, data, test_number):
@@ -347,7 +347,7 @@ def test_inverse_kinematics(model, data, test_number):
                 data.ctrl[3] = random.uniform(-1.66, 1.66)
 
                 # Moves the simulation forward to move my arm
-                for step in range(700):
+                for step in range(1000):
                     mujoco.mj_step(model, data)
 
                 randomised_gripper_position = data.site_xpos[1].copy()
@@ -359,9 +359,9 @@ def test_inverse_kinematics(model, data, test_number):
                 data.ctrl[2] = elbow_up_angles[2]
                 data.ctrl[3] = elbow_up_angles[3]
 
-                print("\nSWITCHING TO ELBOW UP")
+                print("\nSWITCHING TO ELBOW UP\n")
                 print(f"The joints will be actuated to shoulder pan: {elbow_up_angles[0]}, shoulder flex: {elbow_up_angles[1]}, elbow flex: {elbow_up_angles[2]} and wrist flex: {elbow_up_angles[3]}\n")
-                for step in range(700):
+                for step in range(1000):
                     mujoco.mj_step(model, data)
 
                 current_positional_error_1 = print_and_return_positional_error_ik(data.site_xpos[1], randomised_gripper_position)
@@ -375,7 +375,7 @@ def test_inverse_kinematics(model, data, test_number):
                 print("\nSWITCHING TO ELBOW DOWN\n")
                 print(f"The joints will be actuated to shoulder pan: {elbow_down_angles[0]}, shoulder flex: {elbow_down_angles[1]}, elbow flex: {elbow_down_angles[2]} and wrist flex: {elbow_down_angles[3]}\n")
 
-                for step in range(700):
+                for step in range(1000):
                     mujoco.mj_step(model, data)
 
                 current_positional_error_2 = print_and_return_positional_error_ik(data.site_xpos[1], randomised_gripper_position)
@@ -391,33 +391,47 @@ def test_inverse_kinematics(model, data, test_number):
                 continue
 
 
-        print(f"\nAcross your {test_number} test[s] for elbow up, you had a mean positional error of {(total_positional_error_elbow_up / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_up_errors)}")
-        print(f"\nAcross your {test_number} test[s] for elbow down, you had a mean positional error of {(total_positional_error_elbow_down / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_down_errors)}")
+    print(f"\nAcross your {test_number} test[s] for elbow up, you had a mean positional error of {(total_positional_error_elbow_up / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_up_errors)}mm")
+    print(f"\nAcross your {test_number} test[s] for elbow down, you had a mean positional error of {(total_positional_error_elbow_down / test_number) * (10 ** 3)}mm. You had a median error of {statistics.median(elbow_down_errors)}mm")
 
 def test_fk_vs_ik(test_number):
-    total_positional_error = 0
+    total_positional_error_up = 0
+    total_positional_error_down = 0
 
     #Iterates our tests multiple times
     for test in range(test_number):
-        #Sets the joint angles to something arbitrary
-        data.ctrl[0] = random.uniform(-1.5,1.5)
-        data.ctrl[1] = random.uniform(-0.5,0.5)
-        data.ctrl[2] = random.uniform(-1,1)
-        data.ctrl[3] = random.uniform(-1, 1)
+        while True:
+            try:
+                #Sets the joint angles to something arbitrary to generate a random position
+                data.ctrl[0] = random.uniform(-1.5,1.5)
+                data.ctrl[1] = random.uniform(-0.5,0.5)
+                data.ctrl[2] = random.uniform(-1,1)
+                data.ctrl[3] = random.uniform(-1, 1)
 
-        #Moves the simulation forward to move my arm
-        for step in range(1000):
-            mujoco.mj_step(model, data)
+                #Moves the simulation forward to move my arm
+                for step in range(1000):
+                    mujoco.mj_step(model, data)
 
-        #Runs my forward kinematics
-        live_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
-        computed_coordinates = compute_full_fk(live_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+                #Runs IK
+                randomised_gripper_position = data.site_xpos[1].copy()
+                elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
 
-        #Runs my inverse kinematics with the forward kinematics
-        computed_joints = compute_3dof_ik()
-        #Returns the error!
-        current_positional_error = print_and_return_positional_error_fk(computed_coordinates, data.site_xpos[1])
-        total_positional_error += current_positional_error
+                #Runs my forward kinematics
+                computed_coordinates_up = compute_full_fk(elbow_up_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+                computed_coordinates_down = compute_full_fk(elbow_down_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+
+
+                #Returns the error!
+                current_positional_error_up = print_and_return_positional_error_fk(computed_coordinates_up, randomised_gripper_position)
+                current_positional_error_down = print_and_return_positional_error_fk(computed_coordinates_down, randomised_gripper_position)
+
+                total_positional_error_up += current_positional_error_up
+                total_positional_error_down += current_positional_error_down
+                break
+            except:
+                continue
+
+    print(f"Mean up error was {(total_positional_error_up/test_number)*(10**3)}mm, Mean down error was {(total_positional_error_down/test_number)*(10**3)}")
 
 
 #Loads our data from our model
@@ -426,8 +440,9 @@ data = mujoco.MjData(model)
 
 test_number = 100
 
-# test_forward_kinematics(model, data, test_number)
+test_forward_kinematics(model, data, test_number)
 test_inverse_kinematics(model, data, test_number)
+test_fk_vs_ik(test_number)
 
 
 
