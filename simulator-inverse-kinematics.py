@@ -1,6 +1,5 @@
 import random
 import statistics
-from logging import exception
 
 import mujoco
 import mujoco.viewer
@@ -9,8 +8,9 @@ import time
 
 #--- Assigning Constants ---
 
-#A helper function for finding angles between vectors
-#Expects 2D vectors.
+#Vectors are named with reference to the bodies (rather than joints) as it felt more intuitive. Bodies and joints have the same coordinates.
+#By convention, joint tuples/lists will be ordered: (shoulder_pan, shoulder_lift, elbow_flex, wrist_flex)
+
 
 def compute_angle_between_vectors(vector1: tuple[float,float], vector2: tuple[float,float]):
     dot_product = vector1[0]*vector2[0] + vector1[1]*vector2[1]
@@ -37,7 +37,7 @@ UPPER_ARM_LENGTH = math.hypot(XZ_UPPER_ARM_TO_LOWER_ARM[0], XZ_UPPER_ARM_TO_LOWE
 LOWER_ARM_LENGTH = math.hypot(XZ_LOWER_ARM_TO_WRIST[0], XZ_LOWER_ARM_TO_WRIST[1])
 M3_WRIST_TO_GRIPPER_FRAME = (math.hypot(XZ_WRIST_TO_GRIPPER_FRAME[0], XZ_WRIST_TO_GRIPPER_FRAME[1]), 0)
 
-#0 degree offsets
+#0 degree offsets (anticlockwise).
 #Last two are negated to align with my model
 UPPER_ARM_ANGLE_OFFSET = math.atan2(XZ_UPPER_ARM_TO_LOWER_ARM[1], XZ_UPPER_ARM_TO_LOWER_ARM[0]) #Theta1
 LOWER_ARM_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_UPPER_ARM_TO_LOWER_ARM, XZ_LOWER_ARM_TO_WRIST) #Theta2
@@ -48,7 +48,7 @@ JOINT_OFFSETS = (0, UPPER_ARM_ANGLE_OFFSET, LOWER_ARM_ANGLE_OFFSET, WRIST_ANGLE_
 
 def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
-    Returns the joint angles for my arm to travel to given (x, y, z) coordinates
+    Returns the (untransformed, total anticlockwise) joint angles actuated to my arm given (x, y, z) coordinates.
 
     Parameters
     ----------------
@@ -59,9 +59,9 @@ def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_
     target_z : float
         The z coordinate the arm is moving to.
     origin_to_shoulder : tuple[float, float, float]
-        The vector from the origin to the shoulder joint.
+        The vector from the origin to the shoulder body.
     shoulder_to_upper_arm: tuple[float, float]
-        The vector from the arm's shoulder to the upper arm.
+        The vector from the arm's shoulder body to the upper arm body.
         tx and ty in my derivation.
     link1_length : float
         The length of the arm's first link.
@@ -72,18 +72,17 @@ def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_
         Represents the 'lower arm', the link which connects to the upper arm and the wrist.
         l2 in my derivation.
     m3_wrist_to_gripper_frame : tuple[float, float]
-        The vector from the upper arm to the gripper site, specifically in the m3 movement frame.
-        Includes both wrist length and the gripper's position.
-        small a and small b in my derivation.
+        The vector from the wrist to the gripper site, specifically in the m3 movement frame.
+        Small a and small b in my derivation.
     effector_orientation: float
         The orientation at which an arm grabs an object (phi).
 
     Returns
     -----------
-    elbow_up_angles : tuple[float, float, float, float]
-        A solution containing the shoulder (pan and lift), elbow and wrist angles for an elbow-up configuration
-    elbow_down_angles : tuple[float, float, float, float]
-        A solution containing the shoulder (pan and lift), elbow and wrist angles for an elbow-down configuration
+    solution_angles_1 : tuple[float, float, float, float]
+        First inverse kinematics solution.
+    solution_angles_2 : tuple[float, float, float, float]
+        Second inverse kinematics solution.
     """
 
     #Calculates the base rotation and the horizontal radial distance. Considers the shoulder's offset from the origin
@@ -114,11 +113,11 @@ def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_
     wrist_flex_1 = effector_orientation - elbow_flex_1 - shoulder_lift_1
     wrist_flex_2 = effector_orientation - elbow_flex_2 - shoulder_lift_2
 
-    return (shoulder_pan, shoulder_lift_1, elbow_flex_1, wrist_flex_1), (shoulder_pan, shoulder_lift_2, elbow_flex_2, wrist_flex_2) # Two IK solutions: elbow-up and elbow-down
-
+    return (shoulder_pan, shoulder_lift_1, elbow_flex_1, wrist_flex_1), (shoulder_pan, shoulder_lift_2, elbow_flex_2, wrist_flex_2)
 
 #Helper for the elbow calculation as it is large and repeated
 def calculate_elbow_angle(intermediate_term_2, link1_length, intermediate_term_1, shoulder_angle):
+    """Returns the elbow angle for a given shoulder lift."""
     return math.atan2(intermediate_term_2-link1_length*math.sin(shoulder_angle),intermediate_term_1-link1_length*math.cos(shoulder_angle)) - shoulder_angle
 
 def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
@@ -130,9 +129,8 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
     ----------------
     inverse_kinematics_angles : tuple[float, float, float, float]
         The angles calculated by my inverse kinematics.
-        In order shoulder, upper arm, lower arm, wrist
     joint_offsets: tuple[float, float, float, float]
-        The offsets the joints are at when the arm is at 0 degrees
+        The offsets the joints are at when the arm is at 0 degrees.
 
     Returns
     -----------
@@ -158,7 +156,7 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
         #Reduces angle to 0-2pi
         current_angle = so101_angles[angle_index] % (2*math.pi)
 
-        #Clamps angles above pi.
+        #Wraps angles above pi.
         if current_angle > math.pi:
             current_angle -= 2*math.pi
 
@@ -166,18 +164,17 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
 
     return tuple(so101_angles)
 
-def compute_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
+def solve_full_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
     Computes the joint angles sent to the SO-ARM101 (radians) given a desired (x, y, z) gripper position.
     See adapt_ik_to_so101_joints for joint_offsets, and solve_3dof_ik for the geometry parameters.
 
     """
 
-    intermediate_elbow_up_angles, intermediate_elbow_down_angles = solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation)
-    final_elbow_up_angles, final_elbow_down_angles = adapt_ik_to_so101_joints(intermediate_elbow_up_angles, joint_offsets), adapt_ik_to_so101_joints(intermediate_elbow_down_angles, joint_offsets)
+    ik_solution_1, ik_solution_2 = solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation)
+    final_joint_angles_1, final_joint_angles_2 = adapt_ik_to_so101_joints(ik_solution_1, joint_offsets), adapt_ik_to_so101_joints(ik_solution_2, joint_offsets)
 
-    return final_elbow_up_angles, final_elbow_down_angles
-
+    return final_joint_angles_1, final_joint_angles_2
 
 
 #--- Forward Kinematics ---
@@ -185,18 +182,15 @@ def compute_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_shoul
 def compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame):
     """
     Calculates where the arm's gripper would be positioned given a set of (transformed) joint angles.
-    Assumes joints have been transformed to account for the SO-ARM101 0 degree configuration
-    Used to check if my IK aligns with the arm's actual position.
 
     Parameters
     ----------------
     transformed_joint_angles : tuple[float, float, float, float]
-        The angle each joint reports after transformations.
-        In order shoulder, upper arm, lower arm, wrist
+        The angle at each joint (after transformations).
     origin_to_shoulder : tuple[float, float, float]
-        The vector from the origin to the shoulder joint.
+        The vector from the origin to the shoulder body.
     shoulder_to_upper_arm: tuple[float, float]
-        The vector from the arm's shoulder to the upper arm.
+        The vector from the arm's shoulder body to the upper arm body.
         tx and ty in my derivation.
     link1_length : float
         The length of the arm's first link.
@@ -207,9 +201,8 @@ def compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_up
         Represents the 'lower arm', the link which connects to the upper arm and the wrist.
         l2 in my derivation.
     m3_wrist_to_gripper_frame : tuple[float, float]
-        The vector from the upper arm to the gripper site, specifically in the m3 movement frame.
-        Includes both wrist length and the gripper's position.
-        small a and small b in my derivation.
+        The vector from the wrist to the gripper site, specifically in the m3 movement frame.
+        Small a and small b in my derivation.
 
     Returns
     -----------
@@ -241,14 +234,13 @@ def adapt_so101_joints_to_ik(current_joint_angles, joint_offsets):
     ----------------
     current_joint_angles: tuple[float, float, float, float]
         The angles the arm currently reads.
-        In order shoulder pan, shoulder lift, elbow flex, wrist flex
     joint_offsets: tuple[float, float, float, float]
-        The offsets the joints are at when the arm is at 0 degrees
+        The offsets the joints are at when the arm is at 0 degrees.
 
     Returns
     -----------
     transformed_joint_angles : tuple[float, float, float, float]
-        The final angles sent to my arm.
+        The angle at each joint (after transformations).
     """
 
     transformed_joint_angles = list(current_joint_angles)
@@ -268,7 +260,7 @@ def adapt_so101_joints_to_ik(current_joint_angles, joint_offsets):
         #Reduces angle to 0-2pi
         current_angle = transformed_joint_angles[angle_index] % (2*math.pi)
 
-        #Clamps angles above pi.
+        #Wraps angles above pi.
         if current_angle > math.pi:
             current_angle -= 2*math.pi
 
@@ -276,14 +268,14 @@ def adapt_so101_joints_to_ik(current_joint_angles, joint_offsets):
 
     return tuple(transformed_joint_angles)
 
-def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame):
+def compute_full_3dof_fk(current_joint_angles, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame):
     """
-    Computes the gripper's (x, y, z) position from raw SO-ARM101 joint readings (radians).
-    See adapt_so101_joints_to_ik for joint_angles and joint_offsets, and compute_3dof_fk for the geometry parameters.
+    Computes the gripper's (x, y, z) position from SO-ARM101 joint readings (radians).
+    See adapt_so101_joints_to_ik for current_joint_angles and joint_offsets, and compute_3dof_fk for the geometry parameters.
 
     """
 
-    transformed_joint_angles = adapt_so101_joints_to_ik(joint_angles, joint_offsets)
+    transformed_joint_angles = adapt_so101_joints_to_ik(current_joint_angles, joint_offsets)
     final_coordinates = compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame)
     return final_coordinates
 
@@ -291,12 +283,12 @@ def compute_full_fk(joint_angles, joint_offsets, origin_to_shoulder, shoulder_to
 #--- MuJoCo Simulation ---
 
 #Small function for computing the error in my work
-def print_and_return_positional_error_fk(calculated_position : tuple[float, float, float], true_position):
+def print_and_return_positional_error_fk(calculated_position, true_position):
     positional_error = math.dist(calculated_position, true_position)
     #print(f"You calculated a gripper position of {calculated_position}, but the true position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
     return positional_error
 
-def print_and_return_positional_error_ik(calculated_position : tuple[float, float, float], true_position):
+def print_and_return_positional_error_ik(calculated_position, true_position):
     positional_error = math.dist(calculated_position, true_position)
     #print(f"You actuated the gripper to {calculated_position}, but the intended position was {true_position}. These points are {positional_error*(10**3)}mm apart.")
     return positional_error
@@ -319,7 +311,9 @@ def test_forward_kinematics(model, data, test_number):
 
         #Runs my forward kinematics
         live_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
-        computed_coordinates = compute_full_fk(live_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+        computed_coordinates = compute_full_3dof_fk(live_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS,
+                                                    XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH,
+                                                    M3_WRIST_TO_GRIPPER_FRAME)
 
         #Returns the error!
         current_positional_error = print_and_return_positional_error_fk(computed_coordinates, data.site_xpos[1])
@@ -351,7 +345,12 @@ def test_inverse_kinematics(model, data, test_number):
                     mujoco.mj_step(model, data)
 
                 randomised_gripper_position = data.site_xpos[1].copy()
-                elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
+                elbow_up_angles, elbow_down_angles = solve_full_3dof_ik(randomised_gripper_position[0],
+                                                                        randomised_gripper_position[1],
+                                                                        randomised_gripper_position[2], JOINT_OFFSETS,
+                                                                        SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM,
+                                                                        UPPER_ARM_LENGTH, LOWER_ARM_LENGTH,
+                                                                        M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
 
                 #Compares the position my arm produces to the intended position. This does it for elbow up.
                 data.ctrl[0] = elbow_up_angles[0]
@@ -414,11 +413,20 @@ def test_fk_vs_ik(test_number):
 
                 #Runs IK
                 randomised_gripper_position = data.site_xpos[1].copy()
-                elbow_up_angles, elbow_down_angles = compute_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
+                elbow_up_angles, elbow_down_angles = solve_full_3dof_ik(randomised_gripper_position[0],
+                                                                        randomised_gripper_position[1],
+                                                                        randomised_gripper_position[2], JOINT_OFFSETS,
+                                                                        SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM,
+                                                                        UPPER_ARM_LENGTH, LOWER_ARM_LENGTH,
+                                                                        M3_WRIST_TO_GRIPPER_FRAME, math.radians(-90))
 
                 #Runs my forward kinematics
-                computed_coordinates_up = compute_full_fk(elbow_up_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
-                computed_coordinates_down = compute_full_fk(elbow_down_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+                computed_coordinates_up = compute_full_3dof_fk(elbow_up_angles, JOINT_OFFSETS, SHOULDER_0_POS,
+                                                               XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH,
+                                                               LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+                computed_coordinates_down = compute_full_3dof_fk(elbow_down_angles, JOINT_OFFSETS, SHOULDER_0_POS,
+                                                                 XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH,
+                                                                 LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
 
                 #Returns the error!
@@ -432,6 +440,9 @@ def test_fk_vs_ik(test_number):
                 continue
 
     print(f"Mean up error was {(total_positional_error_up/test_number)*(10**3)}mm, Mean down error was {(total_positional_error_down/test_number)*(10**3)}")
+
+
+#--- Calling Functions ---
 
 
 #Loads our data from our model
