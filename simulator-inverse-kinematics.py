@@ -1,6 +1,5 @@
 import random
 import statistics
-from zipfile import __main__
 
 import mujoco
 import mujoco.viewer
@@ -51,6 +50,7 @@ JOINT_OFFSETS = (0, UPPER_ARM_ANGLE_OFFSET, LOWER_ARM_ANGLE_OFFSET, WRIST_ANGLE_
 def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
     Returns the (untransformed, total anticlockwise) my arm joints need to be at given (x, y, z) coordinates.
+    View whiteboard derivation for mathematical detail (this code is slightly cryptic).
 
     Parameters
     ----------------
@@ -85,33 +85,34 @@ def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_
         First inverse kinematics solution.
     solution_angles_2 : tuple[float, float, float, float]
         Second inverse kinematics solution.
+
+    Raises
+    -----------
+    ValueError: If a point cannot be reached using the arm's current geometry parameters.
     """
 
-    #Calculates the base rotation and the horizontal radial distance. Considers the shoulder's offset from the origin
     shoulder_pan = math.atan2(target_y - origin_to_shoulder[1], target_x - origin_to_shoulder[0])
     xy_distance = math.hypot(target_y - origin_to_shoulder[1], target_x - origin_to_shoulder[0])
-
 
     #Two helper terms used frequently in my calculations (I am simply making the code more readable here).
     intermediate_term_1 = xy_distance - m3_wrist_to_gripper_frame[0] * math.cos(effector_orientation) + m3_wrist_to_gripper_frame[1] * math.sin(effector_orientation) - shoulder_to_upper_arm[0]
     intermediate_term_2 = target_z - origin_to_shoulder[2] - m3_wrist_to_gripper_frame[0] * math.sin(effector_orientation) - m3_wrist_to_gripper_frame[1] * math.cos(effector_orientation) - shoulder_to_upper_arm[1]
 
-    #Amplitude and phase angles used in trig substitution for solving the inverse Kinematics.
     trig_amplitude = math.sqrt(4 * (intermediate_term_1 ** 2) * (link1_length ** 2) + 4 * (intermediate_term_2 ** 2) * (link1_length ** 2))
     phase_angle = math.atan2(intermediate_term_1, intermediate_term_2)
 
-    #Represents the shoulder angle + alpha.
-    intermediate_angle = math.asin((intermediate_term_1 ** 2 + intermediate_term_2 ** 2 + link1_length ** 2 - link2_length ** 2) / trig_amplitude)
+    try:
+        intermediate_angle = math.asin((intermediate_term_1 ** 2 + intermediate_term_2 ** 2 + link1_length ** 2 - link2_length ** 2) / trig_amplitude)
+    except ValueError:
+        raise ValueError("This point cannot be reached with these geometry parameters.") #I did not simply restrict the argument as this feels more readable + I won't necessarily be testing edge cases.
 
     #Two shoulder angles as arcsin has two solutions.
     shoulder_lift_1 = intermediate_angle - phase_angle
     shoulder_lift_2 = math.pi - intermediate_angle - phase_angle
 
-    #Two different elbow angles based on the shoulder angle.
     elbow_flex_1 = calculate_elbow_angle(intermediate_term_2, link1_length, intermediate_term_1, shoulder_lift_1)
     elbow_flex_2 = calculate_elbow_angle(intermediate_term_2, link1_length, intermediate_term_1, shoulder_lift_2)
 
-    #Two different wrist angles based on the elbow angle.
     wrist_flex_1 = effector_orientation - elbow_flex_1 - shoulder_lift_1
     wrist_flex_2 = effector_orientation - elbow_flex_2 - shoulder_lift_2
 
@@ -178,6 +179,28 @@ def solve_full_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_sh
 
     return final_joint_angles_1, final_joint_angles_2
 
+def verify_ik_solution(final_joint_angles, joint_limits):
+    """
+    Verifies if the joint angles produced by my IK can be reached by the arm
+
+    Parameters
+    ----------------
+    final_joint_angles : tuple[float, float, float, float]
+        The final angles calculated by my inverse kinematics.
+    joint_limits: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]
+        The maximum and minimum angle each joint may be at
+        First value is the minimum, second value is the maximum
+
+    Returns
+    -----------
+    test_result : bool
+        A boolean indicating if the angles were possible.
+    """
+
+    for joint_index in range(len(final_joint_angles)):
+        if final_joint_angles[joint_index] < joint_limits[joint_index][0] or final_joint_angles[joint_index] > joint_limits[joint_index][1]:
+            return False
+    return True
 
 #--- Forward Kinematics ---
 
@@ -426,6 +449,7 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
 
     print("\nSolution set 2\n")
     print_summary_statistics(test_number, error_list_2, joint_angle_list_2)
+
 
 def test_fk_ik_consistency(test_number, effector_orientation):
     """
