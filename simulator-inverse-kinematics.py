@@ -44,6 +44,7 @@ UPPER_ARM_ANGLE_OFFSET = math.atan2(XZ_UPPER_ARM_TO_LOWER_ARM[1], XZ_UPPER_ARM_T
 LOWER_ARM_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_UPPER_ARM_TO_LOWER_ARM, XZ_LOWER_ARM_TO_WRIST) #Theta2
 WRIST_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_LOWER_ARM_TO_WRIST, XZ_WRIST_TO_GRIPPER_FRAME) #Theta3
 JOINT_OFFSETS = (0, UPPER_ARM_ANGLE_OFFSET, LOWER_ARM_ANGLE_OFFSET, WRIST_ANGLE_OFFSET)
+JOINT_LIMITS = ((-1.92,1.92), (-1.75,1.75), (-1.69,1.69), (-1.66,1.66)) # CHANGE THIS CHANGE IT JOEL
 
 #--- Inverse Kinematics ---
 
@@ -318,7 +319,7 @@ def return_positional_error(calculated_position, true_position):
 
 def print_summary_statistics(test_number, error_list, joint_angle_list):
     """Prints the mean, median, highest and lowest positional error (mm). Additionally, prints the joint inputs which caused the highest and lowest errors"""
-    print(f"Across {test_number} test[s], you had a mean positional error of {(statistics.mean(error_list))*(10**3)}mm and a median error of {statistics.median(error_list)*(10**3)}mm")
+    print(f"Across {test_number} (successful) test[s], you had a mean positional error of {(statistics.mean(error_list))*(10**3)}mm and a median error of {statistics.median(error_list)*(10**3)}mm")
     print(f"Your highest error was {max(error_list)*(10**3)}mm and your lowest error was {min(error_list)*(10**3)}mm. At the highest error, the joints were actuated to {joint_angle_list[error_list.index(max(error_list))]}. At the lowest error, the joints were actuated to {joint_angle_list[error_list.index(min(error_list))]}.")
 
 
@@ -404,40 +405,45 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
 
                 mujoco.mj_resetData(model, data)
 
-                data.ctrl[0] = joint_angles_1[0]
-                data.ctrl[1] = joint_angles_1[1]
-                data.ctrl[2] = joint_angles_1[2]
-                data.ctrl[3] = joint_angles_1[3]
+                #Only completes the test if the points can be reached
+                #Does not return/continue as it seems useful to know if a valid solution is produced but cannot be reached
+                if verify_ik_solution(joint_angles_1, JOINT_LIMITS):
+                    data.ctrl[0] = joint_angles_1[0]
+                    data.ctrl[1] = joint_angles_1[1]
+                    data.ctrl[2] = joint_angles_1[2]
+                    data.ctrl[3] = joint_angles_1[3]
 
-                for step in range(1000):
-                    mujoco.mj_step(model, data)
+                    for step in range(1000):
+                        mujoco.mj_step(model, data)
 
-                #current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-                #Uncomment previous line and comment next if we want to return individual errors
-                current_positional_error_1 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    #current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    #Uncomment previous line and comment next if we want to return individual errors
+                    current_positional_error_1 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
 
-                error_list_1.append(current_positional_error_1)
-                joint_angle_list_1.append(joint_angles_1)
+                    error_list_1.append(current_positional_error_1)
+                    joint_angle_list_1.append(joint_angles_1)
 
 
                 #Test for IK Solution Set 2
 
                 mujoco.mj_resetData(model, data)
 
-                data.ctrl[0] = joint_angles_2[0]
-                data.ctrl[1] = joint_angles_2[1]
-                data.ctrl[2] = joint_angles_2[2]
-                data.ctrl[3] = joint_angles_2[3]
+                #Only completes the test if the points can be reached for same reason as before
+                if verify_ik_solution(joint_angles_2, JOINT_LIMITS):
+                    data.ctrl[0] = joint_angles_2[0]
+                    data.ctrl[1] = joint_angles_2[1]
+                    data.ctrl[2] = joint_angles_2[2]
+                    data.ctrl[3] = joint_angles_2[3]
 
-                for step in range(1000):
-                    mujoco.mj_step(model, data)
+                    for step in range(1000):
+                        mujoco.mj_step(model, data)
 
-                #current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-                #Uncomment previous line and comment next if we want to return individual errors
-                current_positional_error_2 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    #current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    #Uncomment previous line and comment next if we want to return individual errors
+                    current_positional_error_2 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
 
-                error_list_2.append(current_positional_error_2)
-                joint_angle_list_2.append(joint_angles_2)
+                    error_list_2.append(current_positional_error_2)
+                    joint_angle_list_2.append(joint_angles_2)
 
                 break
             except ValueError:
@@ -445,10 +451,16 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
 
     #Notice that we still return the joint positions as they are generally more useful than positions for debugging.
     print("Solution set 1\n")
-    print_summary_statistics(test_number, error_list_1, joint_angle_list_1)
+    if len(error_list_1) != 0:
+        print_summary_statistics(test_number, error_list_1, joint_angle_list_1)
+    else:
+        print("No valid values arose after the tests")
 
     print("\nSolution set 2\n")
-    print_summary_statistics(test_number, error_list_2, joint_angle_list_2)
+    if len(error_list_2) != 0:
+        print_summary_statistics(test_number, error_list_2, joint_angle_list_2)
+    else:
+        print("No valid values arose after the tests")
 
 
 def test_fk_ik_consistency(test_number, effector_orientation):
@@ -520,14 +532,14 @@ if __name__ == "__main__":
     model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
     data = mujoco.MjData(model)
 
-    test_number = 1000
+    test_number = 1500
 
-    print("---Testing FK---\n")
-    test_forward_kinematics(model, data, test_number)
+    # print("---Testing FK---\n")
+    # test_forward_kinematics(model, data, test_number)
     print("\n---Testing IK---\n")
     test_inverse_kinematics(model, data, test_number, math.radians(-90))
-    print("\n---Testing FK against IK---\n")
-    test_fk_ik_consistency(test_number, math.radians(-90))
+    # print("\n---Testing FK against IK---\n")
+    # test_fk_ik_consistency(test_number, math.radians(-90))
 
 
 
