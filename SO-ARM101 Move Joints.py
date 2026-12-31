@@ -10,3 +10,12 @@ data = mujoco.MjData(model)
 #Launches the simulator
 mujoco.viewer.launch(model, data)
 
+for i in range(data.ncon):
+    contact = data.contact[i]
+
+    print(
+        "Collision:",
+        model.geom(contact.geom1).name,
+        model.geom(contact.geom2).name
+    )
+

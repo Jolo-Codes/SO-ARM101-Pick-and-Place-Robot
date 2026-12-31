@@ -44,7 +44,7 @@ UPPER_ARM_ANGLE_OFFSET = math.atan2(XZ_UPPER_ARM_TO_LOWER_ARM[1], XZ_UPPER_ARM_T
 LOWER_ARM_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_UPPER_ARM_TO_LOWER_ARM, XZ_LOWER_ARM_TO_WRIST) #Theta2
 WRIST_ANGLE_OFFSET = -compute_angle_between_vectors(XZ_LOWER_ARM_TO_WRIST, XZ_WRIST_TO_GRIPPER_FRAME) #Theta3
 JOINT_OFFSETS = (0, UPPER_ARM_ANGLE_OFFSET, LOWER_ARM_ANGLE_OFFSET, WRIST_ANGLE_OFFSET)
-JOINT_LIMITS = ((-1.92,1.92), (-1.75,1.75), (-1.69,1.69), (-1.66,1.66)) # CHANGE THIS CHANGE IT JOEL
+JOINT_LIMITS = ((-1.919,1.919), (-1.745,1.745), (-1.690,1.690), (-1.658,1.658)) # Rounded down from the actual limits
 
 #--- Inverse Kinematics ---
 
@@ -319,7 +319,7 @@ def return_positional_error(calculated_position, true_position):
 
 def print_summary_statistics(test_number, error_list, joint_angle_list):
     """Prints the mean, median, highest and lowest positional error (mm). Additionally, prints the joint inputs which caused the highest and lowest errors"""
-    print(f"Across {test_number} (successful) test[s], you had a mean positional error of {(statistics.mean(error_list))*(10**3)}mm and a median error of {statistics.median(error_list)*(10**3)}mm")
+    print(f"Across {len(error_list)} successful test[s] out of {test_number} attempt[s], you had a mean positional error of {(statistics.mean(error_list))*(10**3)}mm and a median error of {statistics.median(error_list)*(10**3)}mm")
     print(f"Your highest error was {max(error_list)*(10**3)}mm and your lowest error was {min(error_list)*(10**3)}mm. At the highest error, the joints were actuated to {joint_angle_list[error_list.index(max(error_list))]}. At the lowest error, the joints were actuated to {joint_angle_list[error_list.index(min(error_list))]}.")
 
 
@@ -328,6 +328,7 @@ def test_forward_kinematics(model, data, test_number):
     Prints the mean, median, highest and lowest positional error (mm) in my forward kinematics across multiple test runs.
     Actuates my gripper to a random position, and compares the position I calculate against the gripper's true position.
     By default, resets the arms position each iteration. Comment out mujoco.mj_resetData to change this.
+    Omits points which cause collisions.
 
     """
 
@@ -350,16 +351,17 @@ def test_forward_kinematics(model, data, test_number):
         for step in range(1000):
             mujoco.mj_step(model, data)
 
-        current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
-        nicer_formatted_joint_angles = (float(data.qpos[0]), float(data.qpos[1]), float(data.qpos[2]), float(data.qpos[3])) #Makes it more readable by removing the numpy formatting.
-        computed_coordinates = compute_full_3dof_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+        if data.ncon == 0: #Collisions can mess up our forward kinematics benchmarking, so we avoid them.
+            current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
+            nicer_formatted_joint_angles = (float(data.qpos[0]), float(data.qpos[1]), float(data.qpos[2]), float(data.qpos[3])) #Makes it more readable by removing the numpy formatting.
+            computed_coordinates = compute_full_3dof_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
 
-        #current_positional_error = print_and_return_positional_error(computed_coordinates, data.site_xpos[1])
-        #Uncomment previous line and comment next if we want to return individual errors
-        current_positional_error = return_positional_error(computed_coordinates, data.site_xpos[1])
+            #current_positional_error = print_and_return_positional_error(computed_coordinates, data.site_xpos[1])
+            #Uncomment previous line and comment next if we want to return individual errors
+            current_positional_error = return_positional_error(computed_coordinates, data.site_xpos[1])
 
-        error_list.append(current_positional_error)
-        joint_angle_list.append(nicer_formatted_joint_angles)
+            error_list.append(current_positional_error)
+            joint_angle_list.append(nicer_formatted_joint_angles)
 
     #print("") For readability if we want to return individual errors
     print_summary_statistics(test_number, error_list, joint_angle_list)
@@ -370,6 +372,7 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
     Prints the mean, median, highest and lowest positional error (mm) in my inverse kinematics across multiple test runs.
     Generates a random position, sends my arm to the position using IK, and computes the error between the achieved position and target position.
     By convention, resets the arm's position each iteration (as points are close to each other).
+    Omits angles which cause collisions or go beyond joint limits.
 
     """
 
@@ -406,8 +409,9 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
                 mujoco.mj_resetData(model, data)
 
                 #Only completes the test if the points can be reached
-                #Does not return/continue as it seems useful to know if a valid solution is produced but cannot be reached
+                #Does not return/continue as it seems useful to know if a valid solution is produced but cannot be reached (and its slightly easier).
                 if verify_ik_solution(joint_angles_1, JOINT_LIMITS):
+
                     data.ctrl[0] = joint_angles_1[0]
                     data.ctrl[1] = joint_angles_1[1]
                     data.ctrl[2] = joint_angles_1[2]
@@ -416,12 +420,13 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
                     for step in range(1000):
                         mujoco.mj_step(model, data)
 
-                    #current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-                    #Uncomment previous line and comment next if we want to return individual errors
-                    current_positional_error_1 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    if data.ncon == 0: #Collisions can mess up our IK benchmarking, so we avoid them.
+                        #current_positional_error_1 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                        #Uncomment previous line and comment next if we want to return individual errors
+                        current_positional_error_1 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
 
-                    error_list_1.append(current_positional_error_1)
-                    joint_angle_list_1.append(joint_angles_1)
+                        error_list_1.append(current_positional_error_1)
+                        joint_angle_list_1.append(joint_angles_1)
 
 
                 #Test for IK Solution Set 2
@@ -438,12 +443,13 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
                     for step in range(1000):
                         mujoco.mj_step(model, data)
 
-                    #current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
-                    #Uncomment previous line and comment next if we want to return individual errors
-                    current_positional_error_2 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                    if data.ncon == 0: #Again, only completes the test if there are 0 collisions
+                        #current_positional_error_2 = print_and_return_positional_error(data.site_xpos[1], randomised_gripper_position)
+                        #Uncomment previous line and comment next if we want to return individual errors
+                        current_positional_error_2 = return_positional_error(data.site_xpos[1], randomised_gripper_position)
 
-                    error_list_2.append(current_positional_error_2)
-                    joint_angle_list_2.append(joint_angles_2)
+                        error_list_2.append(current_positional_error_2)
+                        joint_angle_list_2.append(joint_angles_2)
 
                 break
             except ValueError:
@@ -463,10 +469,11 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
         print("No valid values arose after the tests")
 
 
-def test_fk_ik_consistency(test_number, effector_orientation):
+def test_fk_ik_consistency(model, data, test_number, effector_orientation):
     """
     Prints the mean, median, highest and lowest positional error (mm) when performing IK and then FK (to see if my functions are inverses of each other).
     Computes IK with a random position, then computes FK with the produced joint angles. We then compare the computed position against the inital position.
+    No error or collision checking as it is pure maths.
 
     """
     error_list_1 = []
@@ -525,21 +532,20 @@ def test_fk_ik_consistency(test_number, effector_orientation):
 
 #--- Calling Functions ---
 
-#Loads our data from our model
-
+#As I will import these methods into another file.
 if __name__ == "__main__":
 
     model = mujoco.MjModel.from_xml_path("SO101-Model/scene.xml")
     data = mujoco.MjData(model)
 
-    test_number = 1500
+    test_number = 2000
 
-    # print("---Testing FK---\n")
-    # test_forward_kinematics(model, data, test_number)
+    print("---Testing FK---\n")
+    test_forward_kinematics(model, data, test_number)
     print("\n---Testing IK---\n")
     test_inverse_kinematics(model, data, test_number, math.radians(-90))
     # print("\n---Testing FK against IK---\n")
-    # test_fk_ik_consistency(test_number, math.radians(-90))
+    # test_fk_ik_consistency(model, data, test_number, math.radians(-90))
 
 
 
