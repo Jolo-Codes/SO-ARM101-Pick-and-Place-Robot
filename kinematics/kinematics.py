@@ -1,8 +1,3 @@
-import random
-import statistics
-
-import mujoco
-import mujoco.viewer
 import math
 
 #--- Assigning Constants ---
@@ -171,7 +166,7 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
 def solve_full_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
     Computes the joint angles sent to the SO-ARM101 (radians) given a desired (x, y, z) gripper position.
-    For parameters, see at adapt_ik_to_so101_joints and solve_3dof_ik.
+    For parameters, returns and raises, see at adapt_ik_to_so101_joints and solve_3dof_ik.
 
     """
 
@@ -179,6 +174,16 @@ def solve_full_3dof_ik(target_x, target_y, target_z, joint_offsets, origin_to_sh
     final_joint_angles_1, final_joint_angles_2 = adapt_ik_to_so101_joints(ik_solution_1, joint_offsets), adapt_ik_to_so101_joints(ik_solution_2, joint_offsets)
 
     return final_joint_angles_1, final_joint_angles_2
+
+def solve_so101_ik(target_x, target_y, target_z, effector_orientation):
+    """
+    A wrapper function for solving IK specifically with the SO101 geometry.
+    For parameters, returns and raises, see solve_full_3dof_ik.
+
+    """
+
+    return solve_full_3dof_ik(target_x, target_y,target_z, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, effector_orientation)
+
 
 def verify_ik_solution(final_joint_angles, joint_limits):
     """
@@ -202,6 +207,15 @@ def verify_ik_solution(final_joint_angles, joint_limits):
         if final_joint_angles[joint_index] < joint_limits[joint_index][0] or final_joint_angles[joint_index] > joint_limits[joint_index][1]:
             return False
     return True
+
+def verify_so101_ik_solution(final_joint_angles):
+    """
+    A wrapper function for solving verifying IK angles specifically against SO101's joint limits.
+    For parameters and returns, see verify_ik_solution.
+
+    """
+
+    return verify_ik_solution(final_joint_angles, JOINT_LIMITS)
 
 #--- Forward Kinematics ---
 
@@ -304,6 +318,16 @@ def compute_full_3dof_fk(current_joint_angles, joint_offsets, origin_to_shoulder
     transformed_joint_angles = adapt_so101_joints_to_ik(current_joint_angles, joint_offsets)
     final_coordinates = compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame)
     return final_coordinates
+
+def compute_so101_fk(current_joint_angles):
+    """
+    A wrapper function for solving FK specifically with the SO101 geometry.
+    For parameters and returns see solve_full_3dof_ik.
+
+    """
+
+    return compute_full_3dof_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS,XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+
 
 
 
