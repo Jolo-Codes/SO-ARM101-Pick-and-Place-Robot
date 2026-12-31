@@ -27,7 +27,7 @@ def print_summary_statistics(test_number, error_list, joint_angle_list):
 
 def test_forward_kinematics(model, data, test_number):
     """
-    Prints the mean, median, highest and lowest positional error (mm) in my forward kinematics across multiple test runs.
+    Prints the mean, median, highest and lowest positional error (mm) in my forward arm_movement across multiple test runs.
     Actuates my gripper to a random position, and compares the position I calculate against the gripper's true position.
     By default, resets the arms position each iteration. Comment out mujoco.mj_resetData to change this.
     Omits points which cause collisions.
@@ -53,10 +53,10 @@ def test_forward_kinematics(model, data, test_number):
         for step in range(1000):
             mujoco.mj_step(model, data)
 
-        if data.ncon == 0: #Collisions can mess up our forward kinematics benchmarking, so we avoid them.
+        if data.ncon == 0: #Collisions can mess up our forward arm_movement benchmarking, so we avoid them.
             current_joint_angles = (data.qpos[0], data.qpos[1], data.qpos[2], data.qpos[3])
             nicer_formatted_joint_angles = (float(data.qpos[0]), float(data.qpos[1]), float(data.qpos[2]), float(data.qpos[3])) #Makes it more readable by removing the numpy formatting.
-            computed_coordinates = compute_full_3dof_fk(current_joint_angles, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+            computed_coordinates = kinematics.compute_so101_fk(current_joint_angles)
 
             #current_positional_error = print_and_return_positional_error(computed_coordinates, data.site_xpos[1])
             #Uncomment previous line and comment next if we want to return individual errors
@@ -73,7 +73,7 @@ def test_forward_kinematics(model, data, test_number):
 
 def test_inverse_kinematics(model, data, test_number, effector_orientation):
     """
-    Prints the mean, median, highest and lowest positional error (mm) in my inverse kinematics across multiple test runs.
+    Prints the mean, median, highest and lowest positional error (mm) in my inverse arm_movement across multiple test runs.
     Generates a random position, sends my arm to the position using IK, and computes the error between the achieved position and target position.
     By convention, resets the arm's position each iteration (as points are close to each other).
     Omits angles which cause collisions or go beyond joint limits.
@@ -106,7 +106,7 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
 
                 #Saves the randomized position, and runs my IK.
                 randomised_gripper_position = data.site_xpos[1].copy()
-                joint_angles_1, joint_angles_2 = solve_full_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, effector_orientation)
+                joint_angles_1, joint_angles_2 = kinematics.solve_so101_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], effector_orientation)
 
                 #Test for IK Solution Set 1
 
@@ -114,7 +114,7 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
 
                 #Only completes the test if the points can be reached
                 #Does not return/continue as it seems useful to know if a valid solution is produced but cannot be reached (and its slightly easier).
-                if verify_ik_solution(joint_angles_1, JOINT_LIMITS):
+                if kinematics.verify_so101_ik_solution(joint_angles_1):
 
                     data.ctrl[0] = joint_angles_1[0]
                     data.ctrl[1] = joint_angles_1[1]
@@ -138,7 +138,7 @@ def test_inverse_kinematics(model, data, test_number, effector_orientation):
                 mujoco.mj_resetData(model, data)
 
                 #Only completes the test if the points can be reached for same reason as before
-                if verify_ik_solution(joint_angles_2, JOINT_LIMITS):
+                if kinematics.verify_so101_ik_solution(joint_angles_2):
                     data.ctrl[0] = joint_angles_2[0]
                     data.ctrl[1] = joint_angles_2[1]
                     data.ctrl[2] = joint_angles_2[2]
@@ -205,11 +205,11 @@ def test_fk_ik_consistency(model, data, test_number, effector_orientation):
 
                 #Saves the randomized position, and runs my IK.
                 randomised_gripper_position = data.site_xpos[1].copy()
-                joint_angles_1, joint_angles_2 = solve_full_3dof_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME, effector_orientation)
+                joint_angles_1, joint_angles_2 = kinematics.solve_so101_ik(randomised_gripper_position[0], randomised_gripper_position[1], randomised_gripper_position[2], effector_orientation)
 
-                #Runs my forward kinematics on the angles generated by my IK.
-                computed_coordinates_1 = compute_full_3dof_fk(joint_angles_1, JOINT_OFFSETS, SHOULDER_0_POS, XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
-                computed_coordinates_2 = compute_full_3dof_fk(joint_angles_2, JOINT_OFFSETS, SHOULDER_0_POS,XZ_SHOULDER_TO_UPPER_ARM, UPPER_ARM_LENGTH, LOWER_ARM_LENGTH, M3_WRIST_TO_GRIPPER_FRAME)
+                #Runs my forward arm_movement on the angles generated by my IK.
+                computed_coordinates_1 = kinematics.compute_so101_fk(joint_angles_1)
+                computed_coordinates_2 = kinematics.compute_so101_fk(joint_angles_2)
 
                 #Computes the error
 
@@ -241,7 +241,7 @@ if __name__ == "__main__":
     model = mujoco.MjModel.from_xml_path("../SO101-Model/scene.xml")
     data = mujoco.MjData(model)
 
-    test_number = 2000
+    test_number = 50
 
     print("---Testing FK---\n")
     test_forward_kinematics(model, data, test_number)

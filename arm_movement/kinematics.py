@@ -45,7 +45,7 @@ JOINT_LIMITS = ((-1.919,1.919), (-1.745,1.745), (-1.690,1.690), (-1.658,1.658)) 
 
 def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_upper_arm, link1_length, link2_length, m3_wrist_to_gripper_frame, effector_orientation):
     """
-    Returns the (untransformed, total anticlockwise) my arm joints need to be at given (x, y, z) coordinates.
+    Returns the (untransformed, total anticlockwise) angles my arm joints need to be at given (x, y, z) coordinates.
     View whiteboard derivation for mathematical detail (this code is slightly cryptic).
 
     Parameters
@@ -78,9 +78,9 @@ def solve_3dof_ik(target_x, target_y, target_z, origin_to_shoulder, shoulder_to_
     Returns
     -----------
     solution_angles_1 : tuple[float, float, float, float]
-        First inverse kinematics solution.
+        First inverse arm_movement solution.
     solution_angles_2 : tuple[float, float, float, float]
-        Second inverse kinematics solution.
+        Second inverse arm_movement solution.
 
     Raises
     -----------
@@ -127,7 +127,7 @@ def adapt_ik_to_so101_joints(inverse_kinematics_angles, joint_offsets):
     Parameters
     ----------------
     inverse_kinematics_angles : tuple[float, float, float, float]
-        The angles calculated by my inverse kinematics.
+        The angles calculated by my inverse arm_movement.
     joint_offsets: tuple[float, float, float, float]
         The offsets the joints are at when the arm is at 0 degrees.
 
@@ -192,7 +192,7 @@ def verify_ik_solution(final_joint_angles, joint_limits):
     Parameters
     ----------------
     final_joint_angles : tuple[float, float, float, float]
-        The final angles calculated by my inverse kinematics.
+        The final angles calculated by my inverse arm_movement.
     joint_limits: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]
         The maximum and minimum angle each joint may be at
         First value is the minimum, second value is the maximum
@@ -210,7 +210,7 @@ def verify_ik_solution(final_joint_angles, joint_limits):
 
 def verify_so101_ik_solution(final_joint_angles):
     """
-    A wrapper function for solving verifying IK angles specifically against SO101's joint limits.
+    A wrapper function for verifying IK angles specifically against SO101's joint limits.
     For parameters and returns, see verify_ik_solution.
 
     """
@@ -250,7 +250,7 @@ def compute_3dof_fk(transformed_joint_angles, origin_to_shoulder, shoulder_to_up
         The final x, y and z position of the gripper
     """
 
-    #Applies my forward kinematics matrix.
+    #Applies my forward arm_movement matrix.
     intermediate_xy_distance = m3_wrist_to_gripper_frame[0] * math.cos(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) - m3_wrist_to_gripper_frame[1] * math.sin(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + link2_length * math.cos(transformed_joint_angles[2] + transformed_joint_angles[1]) + link1_length * math.cos(transformed_joint_angles[1]) + shoulder_to_upper_arm[0]
     intermediate_z = m3_wrist_to_gripper_frame[0] * math.sin(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + m3_wrist_to_gripper_frame[1] * math.cos(transformed_joint_angles[1] + transformed_joint_angles[2] + transformed_joint_angles[3]) + link2_length * math.sin(transformed_joint_angles[2] + transformed_joint_angles[1]) + link1_length * math.sin(transformed_joint_angles[1]) + shoulder_to_upper_arm[1]
 
@@ -322,7 +322,7 @@ def compute_full_3dof_fk(current_joint_angles, joint_offsets, origin_to_shoulder
 def compute_so101_fk(current_joint_angles):
     """
     A wrapper function for solving FK specifically with the SO101 geometry.
-    For parameters and returns see solve_full_3dof_ik.
+    For parameters and returns see compute_full_3dof_fk.
 
     """
 
