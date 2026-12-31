@@ -6,7 +6,6 @@ import mujoco
 
 import kinematics
 
-
 #--- Kinematic Testing Functions ---
 
 def print_and_return_positional_error(calculated_position, true_position):
@@ -241,11 +240,11 @@ if __name__ == "__main__":
     model = mujoco.MjModel.from_xml_path("../SO101-Model/scene.xml")
     data = mujoco.MjData(model)
 
-    test_number = 50
+    test_number = 1000
 
     print("---Testing FK---\n")
     test_forward_kinematics(model, data, test_number)
     print("\n---Testing IK---\n")
     test_inverse_kinematics(model, data, test_number, math.radians(-90))
-    # print("\n---Testing FK against IK---\n")
-    # test_fk_ik_consistency(model, data, test_number, math.radians(-90))
+    print("\n---Testing FK against IK---\n")
+    test_fk_ik_consistency(model, data, test_number, math.radians(-90))
